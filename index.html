@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>英単語フラッシュカード</title>
+<!-- iPhone のホーム画面に追加したとき用の設定 -->
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="単語カード">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #fff;
+    color: #111;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: transparent;
+  }
+  header { width: 100%; max-width: 480px; text-align: center; }
+  h1 { font-size: 1.15rem; font-weight: 700; }
+  .status { margin-top: 6px; font-size: 0.9rem; color: #555; }
+  .bar { margin-top: 8px; height: 6px; background: #eee; border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: #2e9e4f; transition: width .3s; }
+
+  main {
+    flex: 1;
+    width: 100%;
+    max-width: 480px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 20px;
+    padding: 20px 0;
+  }
+
+  .card-wrap { perspective: 1200px; }
+  .card {
+    position: relative;
+    width: 100%;
+    height: min(60vh, 380px);
+    cursor: pointer;
+    transform-style: preserve-3d;
+    transition: transform .45s;
+    user-select: none;
+  }
+  .card.flipped { transform: rotateY(180deg); }
+  .face {
+    position: absolute; inset: 0;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    border: 2px solid #111;
+    border-radius: 18px;
+    background: #fff;
+    box-shadow: 0 6px 20px rgba(0,0,0,.08);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 24px;
+    text-align: center;
+  }
+  .back { transform: rotateY(180deg); }
+  .word { font-size: clamp(2.2rem, 11vw, 3.2rem); font-weight: 700; word-break: break-word; }
+  .meaning { font-size: clamp(1.6rem, 8vw, 2.2rem); font-weight: 700; }
+  .example { margin-top: 22px; font-size: 1.05rem; line-height: 1.6; }
+  .example-ja { margin-top: 6px; font-size: 0.95rem; color: #555; line-height: 1.6; }
+  .hint { position: absolute; bottom: 14px; font-size: 0.8rem; color: #888; }
+
+  .buttons { display: flex; gap: 14px; }
+  .buttons button {
+    flex: 1;
+    border: none;
+    border-radius: 14px;
+    padding: 18px 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: #fff;
+    cursor: pointer;
+    transition: transform .08s, opacity .2s;
+  }
+  .buttons button:active { transform: scale(.96); }
+  .btn-ok { background: #2e9e4f; }
+  .btn-ng { background: #d93636; }
+
+  .done { text-align: center; display: none; }
+  .done h2 { font-size: 1.6rem; margin-bottom: 10px; }
+  .done p { color: #555; margin-bottom: 24px; }
+
+  .reset {
+    background: none; border: 1px solid #ccc; color: #555;
+    border-radius: 10px; padding: 10px 18px; font-size: 0.9rem; cursor: pointer;
+  }
+  .done .reset { background: #2e9e4f; border: none; color: #fff; font-size: 1.1rem; padding: 16px 32px; font-weight: 700; border-radius: 14px; }
+  footer { text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>英単語フラッシュカード</h1>
+    <div class="status" id="status"></div>
+    <div class="bar"><div id="progress"></div></div>
+  </header>
+
+  <main>
+    <div id="study">
+      <div class="card-wrap">
+        <div class="card" id="card" role="button" tabindex="0" aria-label="カードをめくる">
+          <div class="face front">
+            <div class="word" id="word"></div>
+            <div class="hint">タップで意味を表示</div>
+          </div>
+          <div class="face back">
+            <div class="meaning" id="meaning"></div>
+            <div class="example" id="example"></div>
+            <div class="example-ja" id="exampleJa"></div>
+            <div class="hint">タップで英単語に戻る</div>
+          </div>
+        </div>
+      </div>
+      <div class="buttons" style="margin-top:20px">
+        <button class="btn-ng" id="ngBtn">まだ</button>
+        <button class="btn-ok" id="okBtn">覚えた</button>
+      </div>
+    </div>
+
+    <div class="done" id="done">
+      <h2>🎉 全部覚えました！</h2>
+      <p id="doneText"></p>
+      <button class="reset" id="restartBtn">最初からやり直す</button>
+    </div>
+  </main>
+
+  <footer>
+    <button class="reset" id="resetBtn">最初からやり直す</button>
+  </footer>
+
+<script>
+const WORDS = [
+  { en: "hello",     ja: "こんにちは",           ex: "Hello, how are you?",                 exJa: "こんにちは、元気ですか？" },
+  { en: "thank you", ja: "ありがとう",           ex: "Thank you for your help.",            exJa: "手伝ってくれてありがとう。" },
+  { en: "sorry",     ja: "ごめんなさい",         ex: "I'm sorry I'm late.",                 exJa: "遅れてごめんなさい。" },
+  { en: "please",    ja: "どうぞ・お願いします", ex: "Can I have some water, please?",      exJa: "お水をいただけますか？" },
+  { en: "eat",       ja: "食べる",               ex: "Let's eat lunch together.",           exJa: "一緒にお昼を食べよう。" },
+  { en: "drink",     ja: "飲む",                 ex: "I drink coffee every morning.",       exJa: "私は毎朝コーヒーを飲みます。" },
+  { en: "go",        ja: "行く",                 ex: "I go to school by bus.",              exJa: "私はバスで学校に行きます。" },
+  { en: "come",      ja: "来る",                 ex: "Can you come to my party?",           exJa: "私のパーティーに来られる？" },
+  { en: "like",      ja: "好き",                 ex: "I like music.",                       exJa: "私は音楽が好きです。" },
+  { en: "want",      ja: "欲しい・〜したい",     ex: "I want a new phone.",                 exJa: "新しいスマホが欲しい。" },
+  { en: "help",      ja: "助ける・手伝う",       ex: "Can you help me?",                    exJa: "手伝ってもらえますか？" },
+  { en: "buy",       ja: "買う",                 ex: "I want to buy this shirt.",           exJa: "このシャツを買いたいです。" },
+  { en: "friend",    ja: "友達",                 ex: "She is my best friend.",              exJa: "彼女は私の親友です。" },
+  { en: "family",    ja: "家族",                 ex: "I love my family.",                   exJa: "私は家族が大好きです。" },
+  { en: "time",      ja: "時間",                 ex: "What time is it now?",                exJa: "今何時ですか？" },
+  { en: "today",     ja: "今日",                 ex: "It's sunny today.",                   exJa: "今日は晴れています。" },
+  { en: "tomorrow",  ja: "明日",                 ex: "See you tomorrow!",                   exJa: "また明日ね！" },
+  { en: "happy",     ja: "うれしい・幸せな",     ex: "I'm happy to see you.",               exJa: "会えてうれしいです。" },
+  { en: "tired",     ja: "疲れた",               ex: "I'm tired after work.",               exJa: "仕事の後で疲れています。" },
+  { en: "delicious", ja: "おいしい",             ex: "This cake is delicious!",             exJa: "このケーキはおいしい！" },
+];
+
+const $ = id => document.getElementById(id);
+const card = $("card");
+
+let queue = [];        // 今のラウンドで出題する単語のインデックス
+let pos = 0;           // queue内の現在位置
+let notYet = [];       // 今のラウンドで「まだ」になった単語
+let learned = new Set();
+let round = 1;
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// ---- 進み具合の保存（アプリを閉じても続きから） ----
+const SAVE_KEY = "flashcards-progress-v1";
+
+function save() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      queue, pos, notYet, learned: [...learned], round
+    }));
+  } catch (e) { /* 保存できない環境では何もしない */ }
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SAVE_KEY));
+    const valid = i => Number.isInteger(i) && i >= 0 && i < WORDS.length;
+    if (!s || !Number.isInteger(s.pos) || s.pos < 0 || !Array.isArray(s.queue) || !s.queue.every(valid) ||
+        !Array.isArray(s.notYet) || !s.notYet.every(valid) ||
+        !Array.isArray(s.learned) || !s.learned.every(valid)) return false;
+    queue = s.queue; pos = s.pos; notYet = s.notYet;
+    learned = new Set(s.learned); round = s.round || 1;
+    return true;
+  } catch (e) { return false; }
+}
+
+function resume() {
+  if (!load()) { start(); return; }
+  if (pos >= queue.length) { finish(); return; }  // 全部覚えた状態で閉じていた
+  showStudy();
+  show();
+}
+
+function showStudy() {
+  $("study").style.display = "";
+  $("done").style.display = "none";
+  $("resetBtn").style.display = "";
+}
+
+function start() {
+  queue = shuffle(WORDS.map((_, i) => i));
+  pos = 0; notYet = []; learned = new Set(); round = 1;
+  showStudy();
+  show();
+  save();
+}
+
+function show() {
+  const w = WORDS[queue[pos]];
+  card.classList.remove("flipped");
+  // めくり戻しのアニメーション中に裏面の答えが見えないよう少し遅らせて差し替え
+  $("word").textContent = w.en;
+  setTimeout(() => {
+    $("meaning").textContent = w.ja;
+    $("example").textContent = w.ex;
+    $("exampleJa").textContent = w.exJa;
+  }, 200);
+  updateStatus();
+}
+
+function updateStatus() {
+  const total = WORDS.length;
+  $("status").textContent =
+    `${round}周目　${pos + 1} / ${queue.length}枚　｜　覚えた ${learned.size} / ${total}`;
+  $("progress").style.width = (learned.size / total * 100) + "%";
+}
+
+function answer(ok) {
+  const idx = queue[pos];
+  if (ok) learned.add(idx); else notYet.push(idx);
+  pos++;
+  if (pos < queue.length) { show(); save(); return; }
+
+  // ラウンド終了：「まだ」の単語だけで次の周へ
+  if (notYet.length === 0) { save(); finish(); return; }
+  queue = shuffle(notYet);
+  notYet = []; pos = 0; round++;
+  show();
+  save();
+}
+
+function finish() {
+  updateStatus();
+  $("status").textContent = `覚えた ${learned.size} / ${WORDS.length}`;
+  $("study").style.display = "none";
+  $("done").style.display = "block";
+  $("resetBtn").style.display = "none";
+  $("doneText").textContent = `${WORDS.length}個の単語を${round}周で覚えました。`;
+}
+
+card.addEventListener("click", () => card.classList.toggle("flipped"));
+card.addEventListener("keydown", e => {
+  if (e.key === " " || e.key === "Enter") { e.preventDefault(); card.classList.toggle("flipped"); }
+});
+$("okBtn").addEventListener("click", () => answer(true));
+$("ngBtn").addEventListener("click", () => answer(false));
+$("resetBtn").addEventListener("click", () => { if (confirm("最初からやり直しますか？")) start(); });
+$("restartBtn").addEventListener("click", start);
+
+resume();
+
+// オフライン用：ネットに置いたときだけ Service Worker を登録（ダブルクリックで開いたときは何もしない）
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
